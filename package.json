@@ -1,0 +1,25 @@
+{
+  "name": "alcf-viz-builder",
+  "private": true,
+  "version": "0.1.0",
+  "description": "No-backend builder for ALCF-branded data visualization widgets and dashboard pages, with a design-system-constrained AI assistant and an email handoff.",
+  "type": "module",
+  "scripts": {
+    "tokens": "node scripts/build-tokens.mjs",
+    "dev": "npm run tokens && npm run build:embed && vite",
+    "build:embed": "vite build --config vite.embed.config.js",
+    "build": "npm run tokens && npm run build:embed && vite build",
+    "preview": "vite preview",
+    "test": "node --test 'tests/*.test.js'"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.22.0",
+    "echarts": "^6.1.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "vite": "^8.4.4"
+  }
+}
