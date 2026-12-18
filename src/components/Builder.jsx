@@ -9,6 +9,7 @@ import SubmitDialog from "./SubmitDialog.jsx";
 import ShareDialog from "./ShareDialog.jsx";
 import AIAssistant from "./AIAssistant.jsx";
 import { useSmoothScroll } from "./useSmoothScroll.js";
+import { editKey, useUndoKeys, useUndoable } from "./useUndoKeys.js";
 import { Button, Field, Icon, IconButton, IssueList, MenuButton, Modal, Select } from "./ui.jsx";
 
 const PREVIEW_GUTTER = 20; // gray frame around a device-width page, in px
@@ -40,17 +41,8 @@ export default function Builder({ store, user }) {
   const aiToggleRef = useRef(null);
   const mainRef = useRef(null);
   useSmoothScroll(mainRef, "builder");
-  // Undo / redo from the keyboard (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z), outside text fields.
-  useEffect(() => {
-    const onKey = (e) => {
-      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z") return;
-      if (e.target.closest?.("input, textarea, select, [contenteditable]")) return;
-      e.preventDefault();
-      (e.shiftKey ? store.redo : store.undo)();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [store.undo, store.redo]);
+  // Cmd/Ctrl+Z and Shift+Cmd/Ctrl+Z (or Ctrl+Y) while no editor or dialog is open.
+  useUndoKeys(null, store);
   const validation = useMemo(() => validateDashboard(dashboard), [dashboard]);
   const datasets = Object.values(dashboard.datasets);
   const issuesFor = (id) => validation.results.find((r) => r.id === id)?.issues || [];
@@ -271,7 +263,7 @@ export default function Builder({ store, user }) {
                 {/* Drawn edge to edge in its box, so 1ex tall is the title's x-height. */}
                 <svg className="doc-head__icon" viewBox="0 0 12 14" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true"><path d="M1 0.8h6.6L11 4.2V13.2H1zM7.4 0.8v3.6H11" /></svg>
               </button>
-              <input className="toolbar__title" aria-label="Draft title" value={dashboard.title} onChange={(e) => update({ title: e.target.value }, { label: "Rename", skipHistory: true })} />
+              <input className="toolbar__title" aria-label="Draft title" value={dashboard.title} onChange={(e) => update({ title: e.target.value }, { label: "Rename", coalesce: editKey("title") })} />
             </div>
             {hasPanels ? <CheckButton issues={validation.issues} /> : null}
             <div className="toolbar__actions">
@@ -350,7 +342,9 @@ export default function Builder({ store, user }) {
 
 // A dashboard's settings: its heading, its width on the page and the time range its charts open on.
 function GroupEditor({ group, dashboard, onSave, onCancel }) {
-  const [draft, setDraft] = useState(() => structuredClone(group));
+  const [draft, setDraft, history] = useUndoable(() => structuredClone(group));
+  const scopeRef = useRef(null);
+  useUndoKeys(scopeRef, history);
   const cols = LAYOUT_COLUMNS[dashboard.layout] || 6;
   const ws = widthsWithin(cols);
   const kids = childrenOf(dashboard.panels, group.id);
@@ -360,8 +354,8 @@ function GroupEditor({ group, dashboard, onSave, onCancel }) {
       <Button onClick={onCancel}>Cancel</Button>
       <Button variant="primary" onClick={() => onSave(draft)} disabled={titleMissing}>Save</Button>
     </>}>
-      <p className="muted">A titled group of panels. It holds {kids.length ? `${kids.length} panel${kids.length === 1 ? "" : "s"}` : "no panels yet"}; drag panels in or out on the page.</p>
-      <Field label="Title" hint="Shown as the heading above its panels, with the site's section rule. Sentence case.">{(id) => <input id={id} className="input" maxLength={LIMITS.titleMax} value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} autoFocus />}</Field>
+      <p className="muted" ref={scopeRef}>A titled group of panels. It holds {kids.length ? `${kids.length} panel${kids.length === 1 ? "" : "s"}` : "no panels yet"}; drag panels in or out on the page.</p>
+      <Field label="Title" hint="Shown as the heading above its panels, with the site's section rule. Sentence case.">{(id) => <input id={id} className="input" maxLength={LIMITS.titleMax} value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value }, editKey("title"))} autoFocus />}</Field>
       {ws.length > 1
         ? <Field label="Width" hint="Site columns out of 6. Its panels share this width.">{(id) => <Select id={id} value={String(fitWidth(draft.width, cols))} onChange={(v) => setDraft({ ...draft, width: Number(v) })} options={ws.map((w) => ({ value: String(w), label: `${w}/6` }))} />}</Field>
         : <p className="opt-help muted">At {cols}/6 columns a dashboard takes the full width.</p>}

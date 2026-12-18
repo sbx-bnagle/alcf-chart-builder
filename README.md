@@ -15,6 +15,9 @@ A static web app where ALCF staff build or request charts and dashboards for alc
 
 No backend. Drafts live in the browser's localStorage; nothing is stored on the server that hosts it.
 
+Documentation: [docs/user-guide.md](docs/user-guide.md) (using the tool, data, storage, file formats,
+undo, the assistant, the handoff and development).
+
 ## Run locally
 
 ```bash

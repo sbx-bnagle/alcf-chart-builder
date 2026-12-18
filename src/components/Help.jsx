@@ -18,9 +18,9 @@ export default function Help() {
       <section className="ds__section">
         <h2 className="alcf-type-heading-2">Good to know</h2>
         <ul className="plain">
-          <li><strong>Drafts</strong> are saved in this browser only; the page icon beside the title lists them, with the count in parentheses. To keep a file copy or move a draft to another computer, use Import and export (the arrows button) › Chart Builder file.</li>
+          <li><strong>Drafts</strong> are saved in this browser only (its local storage for this site), never on a server. Another browser, a private window or clearing site data starts empty. The page icon beside the title lists them. To keep a file copy or move a draft to another computer, use Import and export (the arrows button) › Chart Builder file.</li>
           <li><strong>Grafana.</strong> Import and export also writes a Grafana dashboard file: each chart becomes the nearest Grafana panel with the numbers it shows, and dashboards become rows. Import it in Grafana from Dashboards › New › Import, with a TestData data source. Grafana dashboard files import here too; panels that query live data come in without it. Colors, eyebrows and subtitles stay in this tool.</li>
-          <li><strong>Undo</strong> with Cmd+Z (Ctrl+Z on Windows); redo with Shift+Cmd+Z.</li>
+          <li><strong>Undo</strong> with Cmd+Z (Ctrl+Z on Windows); redo with Shift+Cmd+Z (Ctrl+Y or Shift+Ctrl+Z on Windows). In a text field, Cmd+Z undoes your typing first, then the change before it. In the panel editor it steps back through the changes made since the editor opened; Discard drops them all.</li>
           <li><strong>Refresh.</strong> The site shows a snapshot of your data. The interval you set tells the web team how often to update it; they can automate this when the data lives at a stable URL.</li>
           <li><strong>Colors</strong> can't be picked by hand. Choose how color is used (automatic, emphasis, sequential, status) and the palette does the rest, so every chart on the site matches and stays readable for people with color-vision deficiencies.</li>
           <li><strong>Alt text</strong> (the description) is required for every chart. Say what it shows and the main takeaway.</li>

@@ -23,44 +23,49 @@ function init() {
     drafts[d.id] = { dashboard: d, status: "draft", updatedAt: now() };
     currentId = d.id;
   }
-  return { drafts, currentId, prefs: s.prefs || {}, past: [], future: [] };
+  return { drafts, currentId, prefs: s.prefs || {}, past: [], future: [], lastKey: null };
 }
 
-function reducer(state, action) {
+export function reducer(state, action) {
   const cur = state.drafts[state.currentId];
   switch (action.type) {
     case "update": {
       const prev = normalizeDashboard(cur.dashboard);
       const next = normalizeDashboard(typeof action.change === "function" ? action.change(structuredClone(prev)) : { ...prev, ...action.change });
       const status = cur.status === "submitted" ? "edited" : cur.status || "draft";
-      return {
-        ...state,
-        drafts: { ...state.drafts, [state.currentId]: { ...cur, dashboard: next, status, updatedAt: now() } },
-        past: action.skipHistory ? state.past : [...state.past.slice(-HISTORY + 1), { dashboard: prev, label: action.label || "Edit" }],
-        future: action.skipHistory ? state.future : [],
-      };
+      const drafts = { ...state.drafts, [state.currentId]: { ...cur, dashboard: next, status, updatedAt: now() } };
+      if (action.skipHistory) return { ...state, drafts, lastKey: null };
+      // A run of typing in one field (same coalesce key) is one step. Typing back to where the
+      // run began removes the step, so the next undo goes to the change before it.
+      const key = action.coalesce || null;
+      const top = state.past.at(-1);
+      if (key && state.lastKey === key && top?.coalesce === key) {
+        const back = typeof action.change === "object" && Object.keys(action.change).every((k) => JSON.stringify(next[k]) === JSON.stringify(top.dashboard[k]));
+        return { ...state, drafts, past: back ? state.past.slice(0, -1) : state.past, future: [], lastKey: back ? null : key };
+      }
+      return { ...state, drafts, past: [...state.past.slice(-HISTORY + 1), { dashboard: prev, label: action.label || "Edit", coalesce: key }], future: [], lastKey: key };
     }
     case "undo": {
       const last = state.past.at(-1);
       if (!last) return state;
-      return { ...state, drafts: { ...state.drafts, [state.currentId]: { ...cur, dashboard: last.dashboard } }, past: state.past.slice(0, -1), future: [{ dashboard: cur.dashboard, label: last.label }, ...state.future] };
+      return { ...state, drafts: { ...state.drafts, [state.currentId]: { ...cur, dashboard: last.dashboard } }, past: state.past.slice(0, -1), future: [{ dashboard: cur.dashboard, label: last.label }, ...state.future], lastKey: null };
     }
     case "redo": {
       const [next, ...rest] = state.future;
       if (!next) return state;
-      return { ...state, drafts: { ...state.drafts, [state.currentId]: { ...cur, dashboard: next.dashboard } }, past: [...state.past, { dashboard: cur.dashboard, label: next.label }], future: rest };
+      return { ...state, drafts: { ...state.drafts, [state.currentId]: { ...cur, dashboard: next.dashboard } }, past: [...state.past, { dashboard: cur.dashboard, label: next.label }], future: rest, lastKey: null };
     }
     case "new": {
       const d = normalizeDashboard(action.dashboard || defaultDashboard());
-      return { ...state, drafts: { ...state.drafts, [d.id]: { dashboard: d, status: "draft", updatedAt: now() } }, currentId: d.id, past: [], future: [] };
+      return { ...state, drafts: { ...state.drafts, [d.id]: { dashboard: d, status: "draft", updatedAt: now() } }, currentId: d.id, past: [], future: [], lastKey: null };
     }
     case "open":
-      return state.drafts[action.id] ? { ...state, currentId: action.id, past: [], future: [] } : state;
+      return state.drafts[action.id] ? { ...state, currentId: action.id, past: [], future: [], lastKey: null } : state;
     case "delete": {
       const { [action.id]: _removed, ...rest } = state.drafts;
       if (!Object.keys(rest).length) { const d = defaultDashboard(); rest[d.id] = { dashboard: d, status: "draft", updatedAt: now() }; }
       const currentId = action.id === state.currentId ? Object.keys(rest)[0] : state.currentId;
-      return { ...state, drafts: rest, currentId, past: action.id === state.currentId ? [] : state.past, future: action.id === state.currentId ? [] : state.future };
+      return { ...state, drafts: rest, currentId, past: action.id === state.currentId ? [] : state.past, future: action.id === state.currentId ? [] : state.future, lastKey: null };
     }
     case "submitted":
       return { ...state, drafts: { ...state.drafts, [state.currentId]: { ...cur, status: "submitted", submittedAt: now() } } };

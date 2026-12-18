@@ -1,9 +1,10 @@
 // Grafana-style panel editor: live preview on top, query settings below, panel options at right.
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { AGGREGATES, CHART_TYPES, COLOR_SCHEMES, FILTER_OPS, LIMITS, NUMBER_UNITS, SORTS, STATUSES, TIME_RANGES, VALUE_LABELS, containerCols, effectiveWidth, isGroup, widthsWithin } from "../viz/spec.js";
 import { validatePanel } from "../viz/validate.js";
 import { suggestTypes } from "../viz/suggest.js";
 import PanelView from "./PanelView.jsx";
+import { editKey, useUndoKeys, useUndoable } from "./useUndoKeys.js";
 import { Button, Field, Icon, IconButton, IssueList, Select } from "./ui.jsx";
 
 const TYPE_ICONS = {
@@ -25,7 +26,10 @@ const previewWidth = (w) => 184 * w + 24 * (w - 1);
 
 export default function PanelEditor({ dashboard, panelId, onSave, onCancel, onOpenData }) {
   const original = dashboard.panels.find((p) => p.id === panelId);
-  const [draft, setDraft] = useState(() => structuredClone(original));
+  // Cmd/Ctrl+Z steps back through changes made here since the editor opened.
+  const [draft, setDraft, history] = useUndoable(() => structuredClone(original));
+  const editorRef = useRef(null);
+  useUndoKeys(editorRef, history);
   const [tab, setTab] = useState("query");
   const datasets = Object.values(dashboard.datasets);
   const dataset = dashboard.datasets[draft.datasetId];
@@ -46,7 +50,7 @@ export default function PanelEditor({ dashboard, panelId, onSave, onCancel, onOp
     for (const k of keys.slice(0, -1)) o = o[k];
     o[keys.at(-1)] = value;
     return next;
-  });
+  }, editKey(path));
 
   const cols = dataset?.columns || [];
   const fieldOpts = (types, blank) => [...(blank ? [{ value: "", label: blank }] : []), ...cols.filter((c) => !types || types.includes(c.type)).map((c) => ({ value: c.name, label: `${c.name} (${c.type})` }))];
@@ -60,7 +64,7 @@ export default function PanelEditor({ dashboard, panelId, onSave, onCancel, onOp
   }, [dataset, draft.encoding]);
 
   return (
-    <div className="editor" role="dialog" aria-modal="true" aria-label={`Edit panel: ${draft.title}`}>
+    <div className="editor" ref={editorRef} role="dialog" aria-modal="true" aria-label={`Edit panel: ${draft.title}`}>
       <header className="editor__bar">
         <IconButton icon="left" label="Back to dashboard (discard changes)" onClick={onCancel} />
         <h2 className="editor__title">Edit panel</h2>
