@@ -1,6 +1,6 @@
 // Grafana-style panel editor: live preview on top, query settings below, panel options at right.
 import { useMemo, useState } from "react";
-import { AGGREGATES, CHART_TYPES, COLOR_SCHEMES, FILTER_OPS, LAYOUT_WIDTHS, LIMITS, NUMBER_UNITS, SORTS, STATUSES, TIME_RANGES, VALUE_LABELS, widthIn } from "../viz/spec.js";
+import { AGGREGATES, CHART_TYPES, COLOR_SCHEMES, FILTER_OPS, LIMITS, NUMBER_UNITS, SORTS, STATUSES, TIME_RANGES, VALUE_LABELS, containerCols, effectiveWidth, isGroup, widthsWithin } from "../viz/spec.js";
 import { validatePanel } from "../viz/validate.js";
 import { suggestTypes } from "../viz/suggest.js";
 import PanelView from "./PanelView.jsx";
@@ -19,8 +19,9 @@ const TYPE_ICONS = {
   table: "M4 5h16v14H4zM4 10h16M4 15h16M10 5v14",
   text: "M5 6h14M12 6v13M9 19h6",
 };
-// Approximate rendered width of a panel on a 1280px-wide page, for the editor preview.
-const PREVIEW_WIDTH = { full: { 2: 390, 3: 600, 4: 810, 6: 1224 }, main: { 2: 396, 4: 816 }, side: { 2: 390 } };
+// Rendered width of a panel spanning w site columns on a 1280px-wide page (184px columns, 24px
+// gutters), for the editor preview.
+const previewWidth = (w) => 184 * w + 24 * (w - 1);
 
 export default function PanelEditor({ dashboard, panelId, onSave, onCancel, onOpenData }) {
   const original = dashboard.panels.find((p) => p.id === panelId);
@@ -32,8 +33,11 @@ export default function PanelEditor({ dashboard, panelId, onSave, onCancel, onOp
   const suggestions = useMemo(() => suggestTypes(dataset, draft.encoding), [dataset, draft.encoding]);
   const def = CHART_TYPES[draft.type];
   const isText = draft.type === "text";
-  const widthOptions = LAYOUT_WIDTHS[dashboard.layout];
-  const shownWidth = widthIn(dashboard.layout, panel.width);
+  const areaCols = containerCols(dashboard, panel);
+  const widthOptions = widthsWithin(areaCols);
+  const shownWidth = effectiveWidth(dashboard, panel);
+  const groups = dashboard.panels.filter(isGroup);
+  const parent = groups.find((g) => g.id === panel.parentId);
 
   const set = (path, value) => setDraft((d) => {
     const next = structuredClone(d);
@@ -67,10 +71,10 @@ export default function PanelEditor({ dashboard, panelId, onSave, onCancel, onOp
       <div className="editor__body">
         <div className="editor__left">
           <div className="editor__preview" data-surface={dashboard.surface}>
-            <div className="editor__preview-frame" style={{ maxWidth: PREVIEW_WIDTH[dashboard.layout][shownWidth] }}>
-              <PanelView panel={panel} dataset={dataset} surface={dashboard.surface} timeRange={dashboard.filters.timeRange} />
+            <div className="editor__preview-frame" style={{ maxWidth: previewWidth(shownWidth) }}>
+              <PanelView panel={panel} dataset={dataset} surface={dashboard.surface} timeRange={parent?.transform.timeRange} />
             </div>
-            <p className="editor__preview-note">{widthOptions[shownWidth]} on a laptop-width page. The dashboard view shows phone and tablet widths.</p>
+            <p className="editor__preview-note">{shownWidth}/6 on a laptop-width page. The page view shows other viewports.</p>
           </div>
           {isText ? (
             <div className="editor__check">
@@ -116,7 +120,7 @@ export default function PanelEditor({ dashboard, panelId, onSave, onCancel, onOp
                 <Field label="Combine rows with">{(id) => <Select id={id} value={draft.transform.aggregate} onChange={(v) => set("transform.aggregate", v)} options={AGGREGATES.map((a) => ({ value: a, label: { sum: "Sum", avg: "Average", min: "Minimum", max: "Maximum", count: "Count", last: "Latest value", none: "No combining (first value)" }[a] }))} />}</Field>
                 <Field label="Sort">{(id) => <Select id={id} value={draft.transform.sort} onChange={(v) => set("transform.sort", v)} options={SORTS.map((s) => ({ value: s, label: { none: "Data order", desc: "Largest first", asc: "Smallest first" }[s] }))} />}</Field>
                 <Field label="Limit" hint="Top N categories, or last N dates. 0 = all.">{(id) => <input id={id} className="input" type="number" min="0" max="500" value={draft.transform.limit} onChange={(e) => set("transform.limit", Number(e.target.value))} />}</Field>
-                <Field label="Time range">{(id) => <Select id={id} value={draft.transform.timeRange} onChange={(v) => set("transform.timeRange", v)} options={Object.entries(TIME_RANGES).map(([value, label]) => ({ value, label: value === "all" ? "Use dashboard setting" : label }))} />}</Field>
+                <Field label="Time range">{(id) => <Select id={id} value={draft.transform.timeRange} onChange={(v) => set("transform.timeRange", v)} options={Object.entries(TIME_RANGES).map(([value, label]) => ({ value, label: value === "all" ? (parent ? "Use the dashboard's setting" : "All data") : label }))} />}</Field>
               </div>
               <fieldset className="field">
                 <legend className="field__label">Filters</legend>
@@ -145,7 +149,7 @@ export default function PanelEditor({ dashboard, panelId, onSave, onCancel, onOp
           <section className="opt-section">
             <h3 className="opt-section__title">Panel type</h3>
             <div className="type-grid" role="radiogroup" aria-label="Chart type">
-              {Object.entries(CHART_TYPES).map(([id, t]) => {
+              {Object.entries(CHART_TYPES).filter(([id]) => id !== "dashboard").map(([id, t]) => {
                 const suggested = suggestions.findIndex((s) => s.type === id);
                 return (
                   <button key={id} type="button" role="radio" aria-checked={draft.type === id} className={`type-card${draft.type === id ? " is-active" : ""}${suggested === 0 ? " is-suggested" : ""}`} onClick={() => set("type", id)} title={`${t.job} Grafana: ${t.grafana}.`}>
@@ -177,9 +181,12 @@ export default function PanelEditor({ dashboard, panelId, onSave, onCancel, onOp
 
           <section className="opt-section">
             <h3 className="opt-section__title">Layout</h3>
-            {Object.keys(widthOptions).length > 1
-              ? <Field label="Width" hint="Within the widget's placement column.">{(id) => <Select id={id} value={String(shownWidth)} onChange={(v) => set("width", Number(v))} options={Object.entries(widthOptions).map(([value, label]) => ({ value, label }))} />}</Field>
-              : <p className="opt-help muted">In the side column every panel is full column width (2 of 6 columns).</p>}
+            {groups.length ? (
+              <Field label="Dashboard" hint="Group this panel under a dashboard's heading. You can also drag it in or out on the page.">{(id) => <Select id={id} value={draft.parentId || ""} onChange={(v) => set("parentId", v)} options={[{ value: "", label: "None (on the page)" }, ...groups.map((g) => ({ value: g.id, label: g.title || "Untitled dashboard" }))]} />}</Field>
+            ) : null}
+            {widthOptions.length > 1
+              ? <Field label="Width" hint={`Site columns out of 6, within ${parent ? "its dashboard" : "the widget"} (${areaCols}/6).`}>{(id) => <Select id={id} value={String(shownWidth)} onChange={(v) => set("width", Number(v))} options={widthOptions.map((w) => ({ value: String(w), label: `${w}/6` }))} />}</Field>
+              : <p className="opt-help muted">In a {areaCols}/6 {parent ? "dashboard" : "widget"} every panel takes the full width.</p>}
           </section>
 
           {isText ? null : <>

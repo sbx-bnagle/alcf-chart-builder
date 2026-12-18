@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { config } from "./config.js";
 import { useBuilderStore } from "./state/store.js";
 import Builder from "./components/Builder.jsx";
 import DesignSystem from "./components/DesignSystem.jsx";
 import Help from "./components/Help.jsx";
+import { useSmoothScroll } from "./components/useSmoothScroll.js";
 import { Button, Field } from "./components/ui.jsx";
 
 const AUTH_KEY = "alcf-viz-builder:auth";
@@ -20,8 +21,8 @@ function Login({ onSignIn }) {
   return (
     <main className="login">
       <form className="login__card" onSubmit={submit}>
-        <p className="eyebrow">Argonne Leadership Computing Facility</p>
-        <h1 className="login__title">{config.appName}</h1>
+        <p className="eyebrow">ALCF</p>
+        <h1 className="login__title">Chart Builder</h1>
         <p className="login__lede">Build or request charts and dashboards for alcf.anl.gov, preview them on the site, and send them to the web team.</p>
         <Field label="Username">{(id) => <input id={id} className="input" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} />}</Field>
         <Field label="Password">{(id) => <input id={id} className="input" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />}</Field>
@@ -42,6 +43,9 @@ const TABS = [
 export default function App() {
   const [user, setUser] = useState(() => sessionStorage.getItem(AUTH_KEY));
   const [tab, setTab] = useState("builder");
+  const mainRef = useRef(null);
+  // The builder has its own scroll area (and smooth scrolling); the reference pages scroll here.
+  useSmoothScroll(mainRef, tab === "builder" ? null : tab);
   const store = useBuilderStore();
 
   if (!user) return <Login onSignIn={(u) => { sessionStorage.setItem(AUTH_KEY, u); setUser(u); }} />;
@@ -49,10 +53,7 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="topbar__brand">
-          <span className="topbar__mark" aria-hidden="true" />
-          <span className="topbar__name">{config.appName}</span>
-        </div>
+        <button type="button" className="topbar__brand" onClick={() => setTab("builder")}>{config.appName}</button>
         <nav className="topbar__tabs" aria-label="Main">
           {TABS.map((t) => (
             <button key={t.id} type="button" className={`topbar__tab${tab === t.id ? " is-active" : ""}`} aria-current={tab === t.id ? "page" : undefined} onClick={() => setTab(t.id)}>{t.label}</button>
@@ -64,7 +65,7 @@ export default function App() {
         </div>
       </header>
       {store.storageError ? <p className="banner banner--warning" role="status">{store.storageError}</p> : null}
-      <main className="app__main">
+      <main className="app__main" ref={mainRef}>
         {tab === "builder" ? <Builder store={store} user={user} /> : null}
         {tab === "design" ? <DesignSystem /> : null}
         {tab === "help" ? <Help /> : null}

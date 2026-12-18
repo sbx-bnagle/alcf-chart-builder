@@ -44,7 +44,7 @@ export default function AIAssistant({ dashboard, selectedId, onApply, prefs, set
     try {
       const { result } = await askAssistant({ apiKey: prefs.apiKey, model, effort, dashboard, selectedId, history, prompt, signal: controller.signal });
       const changesSettings = !!(result.dashboard.title?.trim() || result.dashboard.surface !== "keep" || result.dashboard.layout !== "keep");
-      const change = describeChange(result) || (changesSettings ? "Changed dashboard settings" : null);
+      const change = describeChange(result) || (changesSettings ? "Changed the draft's settings" : null);
       const snap = {};
       if (change) onApply((d) => { snap.before = d; snap.after = normalizeDashboard(applyResult(d, result)); return snap.after; }, `Assistant: ${change.toLowerCase()}`);
       setLog((l) => [...l, { role: "assistant", content: result.reply, change, result, snap, undone: false }]);
@@ -64,7 +64,7 @@ export default function AIAssistant({ dashboard, selectedId, onApply, prefs, set
     const { snap } = log[index];
     if (!snap?.before) return;
     if (JSON.stringify(normalizeDashboard(dashboard)) !== JSON.stringify(snap.after)) {
-      setLog((l) => [...l, { role: "error", content: "The dashboard has changed since then. Use Undo in the toolbar to step back." }]);
+      setLog((l) => [...l, { role: "error", content: "The draft has changed since then. Press Cmd+Z (Ctrl+Z on Windows) to step back." }]);
       return;
     }
     onApply(() => snap.before, "Undo assistant change");
@@ -142,7 +142,7 @@ export default function AIAssistant({ dashboard, selectedId, onApply, prefs, set
           className="input"
           rows={3}
           value={input}
-          placeholder={selectedId ? "Ask about the selected chart, or the whole dashboard…" : "For example: Show monthly node-hours by system, with availability as a headline number"}
+          placeholder={selectedId ? "Ask about the selected panel, or the whole draft…" : "For example: Show monthly node-hours by system, with availability as a headline number"}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); } }}
         />

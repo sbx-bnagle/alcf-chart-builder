@@ -4,7 +4,7 @@
 import tokensCss from "../design-system/tokens.css?raw";
 import vizCss from "../viz/viz.css?raw";
 import { renderDashboard } from "../viz/render.js";
-import { BACKGROUNDS, CHART_TYPES, LAYOUTS, LAYOUT_WIDTHS, REFRESH, widthIn } from "../viz/spec.js";
+import { BACKGROUNDS, CHART_TYPES, LAYOUTS, REFRESH, childrenOf, effectiveWidth, isGroup, topLevel } from "../viz/spec.js";
 import { validateDashboard } from "../viz/validate.js";
 import { toCSV } from "../data/parse.js";
 import { sitePageHTML } from "../preview/sitePage.js";
@@ -13,7 +13,7 @@ import { config } from "../config.js";
 export const slug = (s) => String(s || "untitled").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "untitled";
 
 function usedDatasets(dashboard) {
-  const ids = new Set(dashboard.panels.filter((p) => p.type !== "text").map((p) => p.datasetId));
+  const ids = new Set(dashboard.panels.filter((p) => p.datasetId).map((p) => p.datasetId));
   return Object.values(dashboard.datasets).filter((d) => ids.has(d.id));
 }
 
@@ -24,7 +24,7 @@ export function cleanSpec(dashboard) {
 }
 
 // Width of the placement column on a 1280px-wide page (site grid: 28px margins, 24px gutters).
-const SNAPSHOT_WIDTH = { full: 1224, main: 808, side: 392 };
+const SNAPSHOT_WIDTH = { full: 1224, main: 808, half: 600, side: 392 };
 
 export function renderSnapshot(dashboard) {
   const host = document.createElement("div");
@@ -76,16 +76,19 @@ export function requestSummary(dashboard, meta) {
     "",
     "## For the web developer",
     "",
-    `- Placement: ${LAYOUTS[dashboard.layout]}. Background: ${BACKGROUNDS[dashboard.surface].label} (${BACKGROUNDS[dashboard.surface].hex}).`,
+    `- Columns: ${LAYOUTS[dashboard.layout]} of the page grid. Background: ${BACKGROUNDS[dashboard.surface].label} (${BACKGROUNDS[dashboard.surface].hex}).`,
     `- Add a Chart widget paragraph and paste or upload widget.json (spec version ${dashboard.version}). The site's alcf-viz library renders it; no per-widget code.`,
     "- Data is embedded in widget.json as a snapshot. To refresh on a schedule, publish the data as JSON at a stable URL and set each dataset's source.snapshotUrl (see docs/drupal-integration.md in the builder repository).",
     "",
     "## Panels",
     "",
-    ...dashboard.panels.map((p, i) => {
-      const width = LAYOUT_WIDTHS[dashboard.layout][widthIn(dashboard.layout, p.width)];
-      const name = p.title || (p.type === "text" ? p.body.slice(0, 60) + (p.body.length > 60 ? "…" : "") : "Untitled");
-      return `${i + 1}. ${name} — ${CHART_TYPES[p.type].label}, ${width.toLowerCase()}.${p.type === "text" ? "" : ` Data: ${dashboard.datasets[p.datasetId]?.name || "none"}.`}`;
+    ...topLevel(dashboard.panels).flatMap((p, i) => {
+      const describe = (q) => {
+        const name = q.title || (q.type === "text" ? q.body.slice(0, 60) + (q.body.length > 60 ? "…" : "") : "Untitled");
+        return `${name} — ${CHART_TYPES[q.type].label}, ${effectiveWidth(dashboard, q)}/6.${q.type === "text" ? "" : ` Data: ${dashboard.datasets[q.datasetId]?.name || "none"}.`}`;
+      };
+      if (!isGroup(p)) return [`${i + 1}. ${describe(p)}`];
+      return [`${i + 1}. Dashboard: ${p.title || "Untitled"} — ${effectiveWidth(dashboard, p)}/6, opens on ${p.transform.timeRange === "all" ? "all data" : p.transform.timeRange}. Holds:`, ...childrenOf(dashboard.panels, p.id).map((c) => `   - ${describe(c)}`)];
     }),
     "",
     "## Data sources and refresh",

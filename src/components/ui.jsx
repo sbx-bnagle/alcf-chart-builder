@@ -1,5 +1,5 @@
 // Small shared UI pieces for the builder (not part of the widget output).
-import { useEffect, useId, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
 
 const PATHS = {
   plus: "M12 5v14M5 12h14",
@@ -29,6 +29,10 @@ const PATHS = {
   upload: "M12 20V9M7 14l5-5 5 5M5 4h14",
   text: "M5 6h14M12 6v13M9 19h6",
   chart: "M5 20V10M10 20V4M15 20v-7M20 20v-4",
+  // Two arrows, left over right: import and export.
+  swap: "M20 7H4M8 3L4 7l4 4M4 17h16M16 13l4 4-4 4",
+  dashboard: "M3 4h18v16H3zM3 9h18M10 9v11",
+  ungroup: "M4 4h7v7H4zM13 13h7v7h-7zM14 4h6v6M4 14v6h6",
 };
 
 export function Icon({ name, size = 16, title }) {
@@ -57,10 +61,11 @@ export function IconButton({ icon, label, ...rest }) {
   );
 }
 
-// Menu button: a button that opens a short list of actions. Each item can carry a tip,
+// Menu button: a button that opens a short list of actions. Items that share a `group` sit
+// together; a change of group adds space (a separator) between them. Each item can carry a tip,
 // shown beside the item on hover and keyboard focus, and read as its description.
-// items: [{ id, label, icon, tip, disabled, onSelect }]
-export function MenuButton({ label, icon, items, variant = "secondary", align = "end", className = "" }) {
+// items: [{ id, label, icon, tip, disabled, group, onSelect }]
+export function MenuButton({ label, icon, items, variant = "secondary", align = "end", className = "", caret = true, buttonClassName = "" }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef(null);
   const btnRef = useRef(null);
@@ -87,17 +92,19 @@ export function MenuButton({ label, icon, items, variant = "secondary", align = 
   };
   return (
     <div className={`menu ${className}`} ref={wrapRef}>
-      <button type="button" ref={btnRef} className={`btn btn--${variant}`} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
+      <button type="button" ref={btnRef} className={buttonClassName || `btn btn--${variant}`} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? menuId : undefined}
         onClick={() => setOpen((o) => !o)}
         onKeyDown={(e) => { if (e.key === "ArrowDown" && !open) { e.preventDefault(); setOpen(true); } }}>
         {icon ? <Icon name={icon} /> : null}
         <span>{label}</span>
-        <Icon name="down" size={14} />
+        {caret ? <Icon name="down" size={14} /> : null}
       </button>
       {open ? (
         <ul className={`menu__list menu__list--${align}`} role="menu" id={menuId} aria-label={label} ref={menuRef} onKeyDown={onKeyDown}>
-          {items.map((it) => (
-            <li key={it.id} role="none" className="menu__entry">
+          {items.map((it, n) => (
+            <Fragment key={it.id}>
+            {n > 0 && it.group && it.group !== items[n - 1].group ? <li role="separator" className="menu__sep" /> : null}
+            <li role="none" className="menu__entry">
               <button type="button" role="menuitem" className="menu__item" aria-disabled={it.disabled || undefined} aria-describedby={it.tip ? `${menuId}-${it.id}` : undefined}
                 onClick={() => { if (it.disabled) return; close(false); it.onSelect(); }}>
                 {it.icon ? <Icon name={it.icon} /> : null}
@@ -105,6 +112,7 @@ export function MenuButton({ label, icon, items, variant = "secondary", align = 
               </button>
               {it.tip ? <span className="menu__tip" role="tooltip" id={`${menuId}-${it.id}`}>{it.tip}</span> : null}
             </li>
+            </Fragment>
           ))}
         </ul>
       ) : null}

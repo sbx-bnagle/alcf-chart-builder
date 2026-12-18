@@ -4,16 +4,21 @@
 //   error   — blocks approval (missing alt text, missing fields)
 //   fixed   — the validator changed the spec to follow the design system
 //   warning — allowed, but against guidance; shown to the requester
-import { CHART_TYPES, LIMITS, normalizePanel } from "./spec.js";
+import { CHART_TYPES, LIMITS, childrenOf, containerCols, fitWidth, isGroup, normalizePanel, widthsWithin } from "./spec.js";
 import { prepare } from "../data/transform.js";
 
 const issue = (level, code, message) => ({ level, code, message });
 
-export function validatePanel(input, dataset, dashboard = {}) {
+// ctx: { cols, timeRange } — the site columns the panel's area spans and the dashboard's time
+// range, when the panel sits in a dashboard. Both are worked out from `dashboard` when absent.
+export function validatePanel(input, dataset, dashboard = {}, ctx = {}) {
   const p = normalizePanel(input);
   const issues = [];
+  const parent = p.parentId ? dashboard.panels?.find((x) => x.id === p.parentId) : null;
+  ctx = { cols: ctx.cols ?? containerCols(dashboard, p), timeRange: ctx.timeRange ?? parent?.transform.timeRange };
 
-  if (p.type === "text") return validateText(p, issues, dashboard);
+  if (p.type === "dashboard") return validateGroup(p, issues, ctx);
+  if (p.type === "text") return validateText(p, issues, ctx);
 
   if (!p.title.trim()) issues.push(issue("error", "title", "Add a title that states what the chart shows."));
   else if (p.title.length > 8 && p.title === p.title.toUpperCase()) {
@@ -41,26 +46,46 @@ export function validatePanel(input, dataset, dashboard = {}) {
   if (p.type === "area" && (p.encoding.series || p.encoding.y.length > 1)) { p.type = "line"; issues.push(issue("fixed", "area-multi", "Area is for a single series; switched to line for several series.")); }
   const stackedTypes = { "stacked-column": "column", "stacked-bar": "bar" };
   if (stackedTypes[p.type] && !p.encoding.series && p.encoding.y.length < 2) { p.type = stackedTypes[p.type]; issues.push(issue("fixed", "stack-single", "A stack needs at least two series; switched to a plain chart.")); }
-  return finish(p, issues, dataset, dashboard, typeOf);
+  return finish(p, issues, dataset, ctx, typeOf);
+}
+
+// Dashboard panels group other panels under a heading. Whether one holds any panels is checked
+// in validateDashboard, which sees the whole widget.
+function validateGroup(p, issues, ctx) {
+  if (!p.title.trim()) issues.push(issue("error", "group-title", "Give the dashboard a title. It shows as the heading above its panels."));
+  else if (p.title.length > 8 && p.title === p.title.toUpperCase()) {
+    p.title = p.title.charAt(0) + p.title.slice(1).toLowerCase();
+    issues.push(issue("fixed", "title-case", "Title changed to sentence case (site style)."));
+  }
+  if (p.parentId) { p.parentId = ""; issues.push(issue("fixed", "no-nesting", "A dashboard cannot sit inside another dashboard; moved to the page.")); }
+  p.datasetId = "";
+  layoutRules(p, issues, ctx);
+  return { panel: p, issues, ok: !issues.some((i) => i.level === "error") };
 }
 
 // Text panels carry no data: they need words, and nothing else applies.
-function validateText(p, issues, dashboard) {
+function validateText(p, issues, ctx) {
   if (!p.body.trim() && !p.title.trim()) issues.push(issue("error", "text-empty", "Add a heading or some text."));
   if (p.title.length > 8 && p.title === p.title.toUpperCase()) {
     p.title = p.title.charAt(0) + p.title.slice(1).toLowerCase();
     issues.push(issue("fixed", "title-case", "Heading changed to sentence case (site style)."));
   }
   if (p.datasetId) p.datasetId = "";
-  layoutRules(p, issues, dashboard);
+  layoutRules(p, issues, ctx);
   return { panel: p, issues, ok: !issues.some((i) => i.level === "error") };
 }
 
-function layoutRules(p, issues, dashboard) {
-  if (dashboard.layout === "main" && p.width === 3) { p.width = 2; issues.push(issue("fixed", "main-width", "In the main column (4 of 6 columns) panels are half or full column width.")); }
+// Panels line up with the site columns. A width narrower than its area that does not fit the
+// area's grid (3/6 in a 4/6 area) snaps to one that does; a width wider than the area just fills it.
+function layoutRules(p, issues, ctx) {
+  const cols = ctx.cols ?? 6;
+  if (p.width < cols && !widthsWithin(cols).includes(p.width)) {
+    p.width = fitWidth(p.width, cols);
+    issues.push(issue("fixed", "main-width", `In a ${cols}/6 area, panels are ${widthsWithin(cols).map((w) => `${w}/6`).join(" or ")} wide.`));
+  }
 }
 
-function finish(p, issues, dataset, dashboard, typeOf) {
+function finish(p, issues, dataset, ctx, typeOf) {
   const def = CHART_TYPES[p.type];
   // Field requirements per chart type.
   if (def.fields.y === "one" && p.encoding.y.length > 1) { p.encoding.y = p.encoding.y.slice(0, 1); issues.push(issue("fixed", "one-value", `${def.label} shows one value field; extra fields removed.`)); }
@@ -88,7 +113,7 @@ function finish(p, issues, dataset, dashboard, typeOf) {
   if (p.options.referenceLine.enabled && !p.options.referenceLine.label.trim()) issues.push(issue("warning", "ref-label", "Name the reference line (for example 'Target')."));
 
   // Data-dependent checks.
-  const frame = prepare(p, dataset, { timeRange: dashboard.filters?.timeRange });
+  const frame = prepare(p, dataset, { timeRange: ctx.timeRange });
   for (const n of frame.notes || []) if (!/^Choose/.test(n)) issues.push(issue("fixed", "fold", n));
   if (frame.kind === "series") {
     const nonEmpty = frame.series.filter((s) => s.values.some((v) => v != null));
@@ -111,19 +136,29 @@ function finish(p, issues, dataset, dashboard, typeOf) {
   if (frame.kind === "parts" && frame.parts.length === 2) issues.push(issue("warning", "two-parts", "Two parts: consider a meter or a stat showing the share."));
 
   // Layout rules.
-  if (p.type === "table" && (p.width === 2 && dashboard.layout !== "main" || dashboard.layout === "side")) issues.push(issue("warning", "narrow-table", "Tables need room; use half width or more, outside the side column."));
-  layoutRules(p, issues, dashboard);
+  if (p.type === "table" && fitWidth(p.width, ctx.cols ?? 6) <= 2) issues.push(issue("warning", "narrow-table", "Tables need room: at 2/6 wide, wide tables turn sideways and scroll. Use 3/6 or wider if you can."));
+  layoutRules(p, issues, ctx);
 
   return { panel: p, issues, ok: !issues.some((i) => i.level === "error") };
 }
 
 export function validateDashboard(dashboard) {
-  const results = dashboard.panels.map((panel) => ({ id: panel.id, ...validatePanel(panel, dashboard.datasets[panel.datasetId], dashboard) }));
+  const results = dashboard.panels.map((panel) => {
+    const r = { id: panel.id, ...validatePanel(panel, dashboard.datasets[panel.datasetId], dashboard) };
+    if (isGroup(panel) && !childrenOf(dashboard.panels, panel.id).length) {
+      r.issues.push(issue("error", "group-empty", "This dashboard is empty. Drag panels onto it, or remove it."));
+      r.ok = false;
+    }
+    return r;
+  });
+  const content = dashboard.panels.filter((p) => !isGroup(p));
+  const groups = dashboard.panels.filter(isGroup);
   const issues = [];
-  if (!dashboard.title.trim()) issues.push(issue("error", "dash-title", "Give the dashboard or widget a title."));
-  if (!dashboard.panels.length) issues.push(issue("error", "no-panels", "Add at least one panel."));
-  if (dashboard.panels.length > LIMITS.maxPanels) issues.push(issue("error", "too-many", `At most ${LIMITS.maxPanels} panels per page.`));
-  if (dashboard.panels.length && dashboard.panels.every((p) => p.type === "text")) issues.push(issue("error", "text-only", "Add at least one chart; text panels introduce or explain charts."));
+  if (!dashboard.title.trim()) issues.push(issue("error", "dash-title", "Give this draft a title. It names the request."));
+  if (!content.length) issues.push(issue("error", "no-panels", "Add at least one chart."));
+  if (content.length > LIMITS.maxPanels) issues.push(issue("error", "too-many", `At most ${LIMITS.maxPanels} panels per widget.`));
+  if (groups.length > LIMITS.maxDashboards) issues.push(issue("error", "too-many-groups", `At most ${LIMITS.maxDashboards} dashboards per widget.`));
+  if (content.length && content.every((p) => p.type === "text")) issues.push(issue("error", "text-only", "Add at least one chart; text panels introduce or explain charts."));
   const missingSource = Object.values(dashboard.datasets).filter((d) => dashboard.panels.some((p) => p.type !== "text" && p.datasetId === d.id) && !d.source.description?.trim());
   for (const d of missingSource) issues.push(issue("error", "source", `Describe where "${d.name}" comes from (shown as the source line under each chart).`));
   return { results, issues, ok: !issues.some((i) => i.level === "error") && results.every((r) => r.ok) };

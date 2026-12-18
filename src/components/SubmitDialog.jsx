@@ -5,10 +5,22 @@ import { config } from "../config.js";
 import { buildPackage, slug } from "../handoff/package.js";
 import { buildEml, isEmail, mailtoLink } from "../handoff/eml.js";
 import { zip } from "../handoff/zip.js";
-import { Button, Field, Icon, IssueList, Modal, download } from "./ui.jsx";
+import { Button, Field, Icon, IconButton, IssueList, Modal, download } from "./ui.jsx";
+
+const EXTRA_ROLE = "Other recipient";
+// The configured contacts, each as this browser last edited it (an entry saved with no address
+// takes the configured one), then any recipients the requester added.
+function startingContacts(saved = []) {
+  const preset = config.contacts.map((c) => {
+    const mine = saved.find((s) => s.role === c.role && s.email);
+    return mine ? { ...c, name: mine.name, email: mine.email } : { ...c };
+  });
+  const extra = saved.filter((s) => s.extra && s.email).map((s) => ({ role: EXTRA_ROLE, name: s.name || "", email: s.email, extra: true }));
+  return [...preset, ...extra].slice(0, config.maxRecipients);
+}
 
 export default function SubmitDialog({ dashboard, validation, user, prefs, setPref, onSubmitted, onClose }) {
-  const [contacts, setContacts] = useState(() => prefs.contacts || config.contacts.map((c) => ({ ...c })));
+  const [contacts, setContacts] = useState(() => startingContacts(prefs.contacts));
   const [requester, setRequester] = useState(() => prefs.requester || { name: "", email: "" });
   const [message, setMessage] = useState("");
   const [pageUrl, setPageUrl] = useState("");
@@ -59,6 +71,8 @@ export default function SubmitDialog({ dashboard, validation, user, prefs, setPr
   };
 
   const setContact = (i, k, v) => setContacts((cs) => cs.map((c, n) => (n === i ? { ...c, [k]: v } : c)));
+  const addContact = () => setContacts((cs) => [...cs, { role: EXTRA_ROLE, name: "", email: "", extra: true }]);
+  const removeContact = (i) => setContacts((cs) => cs.filter((_, n) => n !== i));
 
   return (
     <Modal title="Approve and send to the web team" onClose={onClose} size="lg"
@@ -95,13 +109,18 @@ export default function SubmitDialog({ dashboard, validation, user, prefs, setPr
           </section>
           <section>
             <h3 className="submit__h">2. Recipients</h3>
-            {contacts.map((c, i) => (
-              <div key={i} className="grid-3 contact-row">
-                <p className="contact-row__role">{c.role}</p>
-                <input aria-label={`${c.role} name`} className="input" placeholder="Name" value={c.name} onChange={(e) => setContact(i, "name", e.target.value)} />
-                <input aria-label={`${c.role} email`} className={`input${c.email && !isEmail(c.email) ? " input--error" : ""}`} type="email" placeholder="email@anl.gov" value={c.email} onChange={(e) => setContact(i, "email", e.target.value)} />
-              </div>
-            ))}
+            {contacts.map((c, i) => {
+              const who = c.extra ? `${EXTRA_ROLE} ${i + 1 - config.contacts.length}` : c.role;
+              return (
+                <div key={i} className="contact-row">
+                  <p className="contact-row__role">{c.role}</p>
+                  <input aria-label={`${who} name`} className="input" placeholder="Name" value={c.name} onChange={(e) => setContact(i, "name", e.target.value)} />
+                  <input aria-label={`${who} email`} className={`input${c.email && !isEmail(c.email) ? " input--error" : ""}`} type="email" placeholder="email@anl.gov" value={c.email} onChange={(e) => setContact(i, "email", e.target.value)} />
+                  {c.extra ? <IconButton icon="close" label={`Remove ${who}`} onClick={() => removeContact(i)} /> : <span aria-hidden="true" />}
+                </div>
+              );
+            })}
+            {contacts.length < config.maxRecipients ? <Button icon="plus" onClick={addContact}>Add recipient</Button> : null}
             {!recipients.length ? <p className="muted">Add at least one email address. Addresses are remembered in this browser.</p> : null}
           </section>
           <section>

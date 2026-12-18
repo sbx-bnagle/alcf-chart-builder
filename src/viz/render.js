@@ -6,7 +6,7 @@ import { LineChart, BarChart } from "echarts/charts";
 import { GridComponent, TooltipComponent, MarkLineComponent } from "echarts/components";
 import { SVGRenderer } from "echarts/renderers";
 import { tokens } from "../design-system/tokens.js";
-import { BACKGROUNDS, ECHARTS_TYPES, normalizePanel, normalizeDashboard, TIME_RANGES } from "./spec.js";
+import { BACKGROUNDS, ECHARTS_TYPES, childrenOf, isGroup, normalizePanel, normalizeDashboard, shareOf, topLevel, TIME_RANGES } from "./spec.js";
 import { prepare, frameTable } from "../data/transform.js";
 import { formatValue, formatDelta, formatPercent, formatDate, dateGranularity, escapeHTML } from "./format.js";
 
@@ -340,22 +340,49 @@ function renderSegmented(body, panel, frame, theme, legend) {
   if (typeof ResizeObserver === "function") new ResizeObserver(fit).observe(bar);
 }
 
+// A table that is wider than its column turns sideways: the data's columns become rows, their
+// names stay in a fixed first column, and the rest scrolls sideways. It turns back when there is
+// room again. Returns a cleanup function.
 function renderTable(container, table, panel, { caption } = {}) {
   const fmt = panel.format;
   const gran = dateGranularity(table.rows.map((r) => r[table.columns.find((c) => c.type === "date")?.name]).filter(Boolean));
-  const t = el("table", { class: "alcf-viz-table" });
-  if (caption) t.append(el("caption", { class: "alcf-viz-sr", text: caption }));
-  t.append(el("thead", {}, el("tr", {}, table.columns.map((c) => el("th", { scope: "col", class: c.type === "number" || c.type === "share" ? "is-num" : "", text: c.name })))));
-  const tbody = el("tbody");
-  for (const r of table.rows) {
-    tbody.append(el("tr", {}, table.columns.map((c, i) => {
-      const v = r[c.name];
-      const text = c.type === "number" ? formatValue(v, fmt, { compact: false }) : c.type === "share" ? formatPercent(v, 1) : c.type === "date" ? formatDate(v, gran) : String(v ?? "");
-      return i === 0 ? el("th", { scope: "row", class: c.type === "number" ? "is-num" : "", text }) : el("td", { class: c.type === "number" || c.type === "share" ? "is-num" : "", text });
-    })));
-  }
-  t.append(tbody);
-  container.append(el("div", { class: "alcf-viz-table-wrap", tabindex: "0", role: "region", "aria-label": caption || panel.title }, t));
+  const isNum = (c) => c.type === "number" || c.type === "share";
+  const show = (c, v) => (c.type === "number" ? formatValue(v, fmt, { compact: false }) : c.type === "share" ? formatPercent(v, 1) : c.type === "date" ? formatDate(v, gran) : String(v ?? ""));
+  const cap = () => (caption ? el("caption", { class: "alcf-viz-sr", text: caption }) : null);
+
+  const upright = () => {
+    const t = el("table", { class: "alcf-viz-table" }, cap());
+    t.append(el("thead", {}, el("tr", {}, table.columns.map((c) => el("th", { scope: "col", class: isNum(c) ? "is-num" : "", text: c.name })))));
+    t.append(el("tbody", {}, table.rows.map((r) => el("tr", {}, table.columns.map((c, i) => (i === 0
+      ? el("th", { scope: "row", class: c.type === "number" ? "is-num" : "", text: show(c, r[c.name]) })
+      : el("td", { class: isNum(c) ? "is-num" : "", text: show(c, r[c.name]) })))))));
+    return t;
+  };
+  const sideways = () => {
+    const [first, ...rest] = table.columns;
+    const t = el("table", { class: "alcf-viz-table alcf-viz-table--turned" }, cap());
+    t.append(el("thead", {}, el("tr", {}, el("th", { scope: "col", class: "alcf-viz-table__key", text: first.name }), table.rows.map((r) => el("th", { scope: "col", class: isNum(first) ? "is-num" : "", text: show(first, r[first.name]) })))));
+    t.append(el("tbody", {}, rest.map((c) => el("tr", {}, el("th", { scope: "row", class: "alcf-viz-table__key", text: c.name }), table.rows.map((r) => el("td", { class: isNum(c) ? "is-num" : "", text: show(c, r[c.name]) }))))));
+    return t;
+  };
+
+  const wrap = el("div", { class: "alcf-viz-table-wrap", tabindex: "0", role: "region", "aria-label": caption || panel.title }, upright());
+  container.append(wrap);
+  if (typeof ResizeObserver !== "function" || table.columns.length < 2) return () => {};
+  let turned = false;
+  let needs = 0; // width the upright table needs
+  const ro = new ResizeObserver(() => {
+    const room = wrap.clientWidth;
+    if (!room) return; // hidden (a closed table view)
+    if (!turned) {
+      const t = wrap.firstChild;
+      if (t.scrollWidth > room + 1) { needs = t.scrollWidth; turned = true; wrap.replaceChildren(sideways()); wrap.classList.add("is-turned"); }
+    } else if (needs && needs <= room) {
+      turned = false; wrap.replaceChildren(upright()); wrap.classList.remove("is-turned");
+    }
+  });
+  ro.observe(wrap);
+  return () => ro.disconnect();
 }
 
 function legendList(items) {
@@ -400,6 +427,7 @@ export function renderPanel(container, panelInput, dataset, opts = {}) {
 
   const body = el("div", { class: "alcf-viz__body" });
   const legendItems = [];
+  const cleanups = [];
   let chart = null;
   let ro = null;
 
@@ -413,7 +441,7 @@ export function renderPanel(container, panelInput, dataset, opts = {}) {
     renderSegmented(body, panel, frame, theme, legendItems);
     fig.append(body, legendList(legendItems));
   } else if (frame.kind === "table") {
-    renderTable(body, frame.table, panel, { caption: panel.title });
+    cleanups.push(renderTable(body, frame.table, panel, { caption: panel.title }));
     fig.append(body);
   } else if (ECHARTS_TYPES.has(panel.type)) {
     const multi = frame.series.length > 1 || !!panel.encoding.series;
@@ -446,7 +474,7 @@ export function renderPanel(container, panelInput, dataset, opts = {}) {
   // Table view twin: every chart has one.
   if (frame.kind !== "empty" && frame.kind !== "table") {
     const details = el("details", { class: "alcf-viz__data" }, el("summary", { text: "View data as table" }));
-    renderTable(details, frameTable(frame, panel), panel, { caption: `${panel.title} (data)` });
+    cleanups.push(renderTable(details, frameTable(frame, panel), panel, { caption: `${panel.title} (data)` }));
     fig.append(details);
   }
 
@@ -463,38 +491,57 @@ export function renderPanel(container, panelInput, dataset, opts = {}) {
     frame,
     panel,
     figure: fig,
-    destroy() { ro?.disconnect(); chart?.dispose(); container.replaceChildren(); },
+    destroy() { ro?.disconnect(); cleanups.forEach((f) => f()); chart?.dispose(); container.replaceChildren(); },
   };
 }
 
-// ---------- dashboard ----------
+// ---------- widget ----------
+// The widget: top-level panels on the site's grid, and dashboards (titled groups) holding theirs.
+// Cell classes carry each panel's share of its grid in sixths (--s2 … --s6); viz.css turns those
+// into spans by the width of the containing area.
 export function renderDashboard(container, dashboardInput, opts = {}) {
   const dashboard = normalizeDashboard(dashboardInput);
-  const surface = dashboard.surface;
-  let timeRange = opts.timeRange ?? dashboard.filters.timeRange;
   const handles = [];
   container.replaceChildren();
-  const root = el("section", { class: `alcf-viz-dashboard alcf-viz-dashboard--${dashboard.layout}`, "data-surface": surface, "aria-label": dashboard.title });
-  if (opts.showHeader !== false && dashboard.title) {
-    root.append(el("header", { class: "alcf-viz-dashboard__header" }, el("h2", { class: "alcf-viz-dashboard__title", text: dashboard.title })));
-  }
-  const hasDates = dashboard.panels.some((p) => dashboard.datasets[p.datasetId]?.columns.find((c) => c.name === p.encoding.x)?.type === "date");
-  if (opts.showFilters !== false && hasDates) {
-    const select = el("select", { class: "alcf-viz-filter__select", "aria-label": "Time range" }, Object.entries(TIME_RANGES).map(([k, v]) => el("option", { value: k, selected: k === timeRange, text: v })));
-    select.addEventListener("change", () => { timeRange = select.value; draw(); opts.onTimeRange?.(timeRange); });
-    root.append(el("div", { class: "alcf-viz-filter" }, el("label", { class: "alcf-viz-filter__label" }, el("span", { text: "Time range" }), select)));
-  }
+  const root = el("section", { class: `alcf-viz-dashboard alcf-viz-dashboard--${dashboard.layout}`, "data-surface": dashboard.surface, "aria-label": dashboard.title });
   const grid = el("div", { class: "alcf-viz-dashboard__grid" });
   root.append(grid);
   container.append(root);
+  const cellFor = (panel) => el("div", { class: `alcf-viz-dashboard__cell alcf-viz-dashboard__cell--s${shareOf(dashboard, panel)}`, "data-panel-id": panel.id });
+  for (const panel of topLevel(dashboard.panels)) {
+    const cell = cellFor(panel);
+    grid.append(cell);
+    if (isGroup(panel)) handles.push(renderGroup(cell, panel, dashboard, opts, cellFor));
+    else handles.push(renderPanel(cell, panel, dashboard.datasets[panel.datasetId], { surface: dashboard.surface, interactive: opts.interactive }));
+    opts.decorateCell?.(cell, panel);
+  }
+  return { destroy() { while (handles.length) handles.pop().destroy(); container.replaceChildren(); } };
+}
 
+// A dashboard panel: its title (with the site's section rule), a time-range filter when any of its
+// panels has dates, and its panels on a grid as wide as the dashboard.
+export function renderGroup(container, group, dashboard, opts = {}, cellFor) {
+  const kids = childrenOf(dashboard.panels, group.id);
+  let timeRange = opts.timeRange ?? group.transform.timeRange;
+  const handles = [];
+  const node = el("section", { class: "alcf-viz-group", "aria-label": group.title || "Dashboard" });
+  if (opts.showHeader !== false && group.title) node.append(el("header", { class: "alcf-viz-group__header" }, el("h2", { class: "alcf-viz-group__title", text: group.title })));
+  const hasDates = kids.some((p) => dashboard.datasets[p.datasetId]?.columns.find((c) => c.name === p.encoding.x)?.type === "date");
+  if (opts.showFilters !== false && hasDates) {
+    const select = el("select", { class: "alcf-viz-filter__select", "aria-label": "Time range" }, Object.entries(TIME_RANGES).map(([k, v]) => el("option", { value: k, selected: k === timeRange, text: v })));
+    select.addEventListener("change", () => { timeRange = select.value; draw(); opts.onTimeRange?.(timeRange); });
+    node.append(el("div", { class: "alcf-viz-filter" }, el("label", { class: "alcf-viz-filter__label" }, el("span", { text: "Time range" }), select)));
+  }
+  const grid = el("div", { class: "alcf-viz-group__grid" });
+  node.append(grid);
+  container.append(node);
   function draw() {
     while (handles.length) handles.pop().destroy();
     grid.replaceChildren();
-    for (const panel of dashboard.panels) {
-      const cell = el("div", { class: `alcf-viz-dashboard__cell alcf-viz-dashboard__cell--w${panel.width}`, "data-panel-id": panel.id });
+    for (const panel of kids) {
+      const cell = cellFor(panel);
       grid.append(cell);
-      handles.push(renderPanel(cell, panel, dashboard.datasets[panel.datasetId], { surface, timeRange, interactive: opts.interactive }));
+      handles.push(renderPanel(cell, panel, dashboard.datasets[panel.datasetId], { surface: dashboard.surface, timeRange, interactive: opts.interactive }));
       opts.decorateCell?.(cell, panel);
     }
   }

@@ -4,10 +4,12 @@ A static web app where ALCF staff build or request charts and dashboards for alc
 
 1. Add data (CSV/JSON upload, paste, or URL) and record its source, owner and refresh interval.
 2. Build panels with Grafana-style controls (charts, stats, tables and text panels), or by asking
-   the AI assistant. Choose a background color and a placement: full width (6/6), main column (4/6)
-   or side column (2/6).
+   the AI assistant. Group panels under a heading in dashboards (a panel type that holds other
+   panels); drag a chart onto another to make one. Choose a background color and the widget's
+   columns: 6/6, 4/6, 3/6 or 2/6 of the site grid.
 3. Check it under the toolbar at the page's column width and background color, at phone, tablet,
    laptop and wide widths. No other page content is drawn.
+   Import and export Chart Builder files, Grafana dashboard JSON and CSV data.
 4. Approve and send: produces an email draft (`.eml`) to the communications lead and the
    Sandbox Studio developer with the widget spec, a static preview, the data and a README attached.
 
@@ -37,8 +39,9 @@ path works.
 
 `src/config.js`:
 
-- `contacts`: default recipients (communications lead, Sandbox developer). Requesters can edit them in
-  the send dialog; edits are kept in their browser.
+- `contacts`: default recipients (Sandbox developer, ALCF communications lead), filled in when the
+  send dialog opens. Requesters can edit them and add up to `maxRecipients` in all; edits are kept in
+  their browser. This file ships in the page, so the addresses are public.
 - `fontKitUrl`: the site's Adobe Fonts kit. Confirm the kit's licence allows the domain hosting the
   builder, or swap in a kit that does.
 - `ai`: model list and default effort for the assistant.
@@ -78,6 +81,6 @@ optional snapshot-refresh job.
 | `src/viz/embed.js` | Drupal / plain-HTML entry → `public/embed/alcf-viz.{js,css}` |
 | `src/data/` | Parsing, type inference, transforms, sample data |
 | `src/ai/assistant.js` | Claude request, system prompt, guardrails |
-| `src/handoff/` | Package, `.eml` and `.zip` builders |
+| `src/handoff/` | Package, `.eml` and `.zip` builders; Grafana dashboard JSON import and export |
 | `src/preview/sitePage.js` | Mock alcf.anl.gov page |
 | `src/components/` | React UI |

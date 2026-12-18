@@ -118,3 +118,19 @@ test("response schema is strict everywhere", () => {
   };
   walk(responseSchema());
 });
+
+test("a new dashboard from the assistant keeps its panels inside it, and colliding ids are renamed", async () => {
+  const d = dash();
+  d.panels = [{ ...normalizeDashboard({ panels: [{ id: "new-dash-1", type: "dashboard", title: "Existing", width: 6 }] }).panels[0] }];
+  const base = proposed().panels[0];
+  const out = proposed({ panels: [
+    { ...base, id: "new-dash-1", parentId: "", type: "dashboard", datasetId: "", title: "Usage", description: "", width: 6, encoding: { x: "", y: [], series: "" } },
+    { ...base, id: "", parentId: "new-dash-1", type: "line", title: "Node-hours by system" },
+  ] });
+  const { result } = await askAssistant({ apiKey: "test", model: "claude-opus-5-5", dashboard: d, history: [], prompt: "x", fetch: mockClaude(out) });
+  const next = applyResult(d, result);
+  const usage = next.panels.find((p) => p.title === "Usage");
+  assert.ok(usage && usage.id !== "new-dash-1", "taken id is replaced");
+  assert.equal(next.panels.find((p) => p.title === "Node-hours by system").parentId, usage.id);
+  assert.equal(next.panels.find((p) => p.title === "Existing").id, "new-dash-1");
+});

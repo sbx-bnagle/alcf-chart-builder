@@ -105,7 +105,7 @@ export default function DesignSystem() {
             <ul className="plain">
               <li>{tokens.grid.columns} columns at every width, {tokens.grid.gutter} gutters, {tokens.grid.margin} side margins, max {tokens.grid["max-width"]}.</li>
               <li>Breakpoints {Object.values(tokens.grid.breakpoint).join(" / ")}. Main content beside a sidebar spans columns {tokens.grid["content-span"]} from 992px.</li>
-              <li>Placements: full width (6/6), main column (4/6, columns 3–6) and side column (2/6, columns 1–2). Main and side take the full width below 992px.</li>
+              <li>Placements: full width (6/6), main column (4/6, columns 3–6), half (3/6) and side column (2/6, columns 1–2). All but full width take the full width below 992px.</li>
               <li>Panel widths in full width: one third (2), half (3), two thirds (4), full (6); thirds become halves below 900px of widget width and everything stacks below 600px. In the main column: half or full column. In the side column: full column only.</li>
             </ul>
           </div>

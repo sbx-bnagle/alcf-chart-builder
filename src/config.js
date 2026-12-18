@@ -2,12 +2,13 @@
 export const config = {
   appName: "ALCF Chart Builder",
 
-  // Who receives approved requests. Fill in before use; requesters can also edit these
-  // in the submit dialog (their edits are kept in this browser only).
+  // Who receives approved requests. Requesters can edit these and add more recipients in the
+  // submit dialog (their edits are kept in this browser only). Public: this file ships in the page.
   contacts: [
-    { role: "ALCF communications lead", name: "", email: "" },
-    { role: "Sandbox Studio developer", name: "", email: "" },
+    { role: "Sandbox Studio developer", name: "Aaron Grant", email: "aaron@sandbox.net" },
+    { role: "ALCF communications lead", name: "Beth Cerny", email: "bcerny@anl.gov" },
   ],
+  maxRecipients: 8,
   subjectPrefix: "[ALCF chart request]",
 
   // Typeface for previews. This is the Adobe Fonts kit used on alcf.anl.gov.

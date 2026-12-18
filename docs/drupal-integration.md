@@ -44,7 +44,7 @@ rendered image of a simulation.
 | Field | Type | Notes |
 |---|---|---|
 | `field_chart_spec` | File | Allowed extension `json`. Upload the request's `widget.json`. |
-| `field_chart_show_header` | Boolean | Optional. Off hides the widget's own title when the page heading already says it. |
+| `field_chart_show_header` | Boolean | Optional. Off hides the dashboard headings inside the widget when the page heading already says it. |
 
 Template `templates/paragraphs/paragraph--chart-widget.html.twig`:
 
@@ -67,15 +67,19 @@ Using a file field avoids printing JSON into the page unescaped. If you prefer a
 holding the JSON instead, output it inside `<script type="application/json">` and escape `<`
 as `<` first; never print it with `|raw` as-is.
 
-### Placement
+### Columns
 
-The README in each request says which placement the requester chose:
+The README in each request gives the widget's columns: how much of the site's 6-column grid it spans.
 
-- **Full width (6/6):** place the paragraph across the full grid. Panels use the site grid's 6 columns: one third = 2, half = 3, two thirds = 4, full = 6.
-- **Main column (4/6):** place it in the main content column (`grid-column: 3 / -1` from 992px). Panels are half or full column width.
-- **Side column (2/6):** place it in the side column (`grid-column: 1 / 3` from 992px). Panels stack at full column width.
-- Below 992px, main and side placements take the full width. The widget lays out its panels by its
+- **6/6:** place the paragraph across the full grid. Panels use the site grid's 6 columns: one third = 2, half = 3, two thirds = 4, full = 6.
+- **4/6:** place it in a four-column area, such as the main content column (`grid-column: 3 / -1` from 992px). Panels are half or full width.
+- **3/6:** place it in a three-column area, half the grid (`grid-column: span 3` from 992px). Panels are full width.
+- **2/6:** place it in a two-column area, such as the side column (`grid-column: 1 / 3` from 992px). Panels stack at full width.
+- The builder previews 4/6, 3/6 and 2/6 widgets centered on the page; where they go is the developer's call.
+- Below 992px, 4/6, 3/6 and 2/6 widgets take the full width. The widget lays out its panels by its
   own width (CSS container queries), not the window's, so the same CSS works in any of the three.
+- **Dashboards** inside a widget are titled groups of panels. Each lays out its panels on a grid as
+  wide as the dashboard, by the same rules, and carries its own time-range filter.
 - **Background color:** white, gray `#edf1f5`, blue `#0061af` (the `light-blue` paragraph background),
   dark blue `#1d1651` (the `default` paragraph background) or black `#080812`. The widget paints its
   own background and inner padding for every color except white, so it can sit in any section. For a
@@ -119,6 +123,9 @@ Same-origin URLs need no CORS setup.
 
 ## Spec format
 
-`widget.json` is versioned (`"version": 1`). The renderer normalizes every field to an allowed
+`widget.json` is versioned (`"version": 2`). Panels are one flat list in page order; a panel of type
+`dashboard` is a titled group, and other panels name it in `parentId`. Dashboards don't nest. Version
+1 files (the whole widget was one dashboard, with `title` as its heading and `filters.timeRange`) load
+as version 2 with every panel in one dashboard panel. The renderer normalizes every field to an allowed
 value on load, so a hand-edited file can't introduce colors, fonts or chart types outside the
 design system. See `src/viz/spec.js` for the schema and `src/viz/validate.js` for the rules.

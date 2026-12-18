@@ -2,8 +2,13 @@
 // the validator, the renderer, and the Drupal embed. Everything visual is chosen
 // from design-system enums here, never from free values, so a spec cannot carry
 // its own colors, fonts, or sizes.
+//
+// A spec (called "dashboard" in the code for history; a "draft" in the interface) is one
+// widget for one place on a page: a background color, a column width, and a flat list of
+// panels. A panel of type "dashboard" is a titled group: other panels point to it with
+// parentId and render inside it. Dashboards cannot nest, and panels need not be in one.
 
-export const SPEC_VERSION = 1;
+export const SPEC_VERSION = 2;
 
 // Chart types. `grafana` names the closest Grafana panel, to help staff who know Grafana.
 export const CHART_TYPES = {
@@ -18,6 +23,7 @@ export const CHART_TYPES = {
   segmented: { label: "Part-to-whole bar", grafana: "Pie chart (replacement)", job: "How one whole splits into at most six parts, at a glance. Used instead of pie and donut charts.", fields: { x: "required", y: "one", series: false } },
   table: { label: "Table", grafana: "Table", job: "Exact values, many categories, or more than eight series.", fields: { x: "optional", y: "many", series: false } },
   text: { label: "Text", grafana: "Text", job: "An intro or note: optional heading and a short paragraph, placed on the grid like any panel. No data.", fields: { x: false, y: false, series: false } },
+  dashboard: { label: "Dashboard", grafana: "Row", job: "A titled group: holds other panels under one heading, with a shared time range. Cannot hold another dashboard.", fields: { x: false, y: false, series: false } },
 };
 export const CHART_TYPE_IDS = Object.keys(CHART_TYPES);
 export const ECHARTS_TYPES = new Set(["line", "area", "column", "bar", "stacked-column", "stacked-bar"]);
@@ -39,19 +45,37 @@ export const BACKGROUNDS = {
 export const SURFACES = Object.fromEntries(Object.entries(BACKGROUNDS).map(([k, v]) => [k, `${v.label} ${v.hex}`]));
 
 // Placements: which columns of the site's 6-column grid the whole widget occupies.
-export const LAYOUTS = { full: "Full width (6/6)", main: "Main column (4/6)", side: "Side column (2/6)" };
-export const LAYOUT_COLUMNS = { full: 6, main: 4, side: 2 };
-// Panel widths offered in each placement (in site-grid columns).
-export const LAYOUT_WIDTHS = {
-  full: { 2: "One third (2/6)", 3: "Half (3/6)", 4: "Two thirds (4/6)", 6: "Full (6/6)" },
-  main: { 2: "Half of the column (2/6)", 4: "Full column (4/6)" },
-  side: { 2: "Full column (2/6)" },
-};
-export function widthIn(layout, width) {
-  if (layout === "side") return 2;
-  if (layout === "main") return width >= 4 ? 4 : 2;
-  return width;
+export const LAYOUTS = { full: "6/6", main: "4/6", half: "3/6", side: "2/6" };
+export const LAYOUT_COLUMNS = { full: 6, main: 4, half: 3, side: 2 };
+// Widths a panel can take in an area that is `cols` site columns wide. Panels line up with the
+// page columns, so a 4-column area takes halves or the full width, and narrower areas one panel.
+export function widthsWithin(cols) {
+  return cols >= 6 ? [2, 3, 4, 6] : cols >= 4 ? [2, 4] : cols >= 3 ? [3] : [2];
 }
+export function fitWidth(width, cols = 6) {
+  const ok = widthsWithin(cols);
+  return [...ok].reverse().find((w) => w <= width) ?? ok[0];
+}
+export const widthLabel = (w) => `${w}/6`;
+export const LAYOUT_WIDTHS = Object.fromEntries(Object.entries(LAYOUT_COLUMNS).map(([k, c]) => [k, Object.fromEntries(widthsWithin(c).map((w) => [w, widthLabel(w)]))]));
+export function widthIn(layout, width) {
+  return fitWidth(width, LAYOUT_COLUMNS[layout] || 6);
+}
+
+// Dashboards (titled groups) and the panels inside them.
+export const isGroup = (p) => p?.type === "dashboard";
+export const topLevel = (panels) => panels.filter((p) => !p.parentId);
+export const childrenOf = (panels, id) => panels.filter((p) => p.parentId === id);
+// Site columns a panel can span: the widget's for top-level panels, its dashboard's inside one.
+export function containerCols(dashboard, panel) {
+  const cols = LAYOUT_COLUMNS[dashboard.layout] || 6;
+  if (!panel.parentId) return cols;
+  const parent = dashboard.panels?.find((p) => p.id === panel.parentId);
+  return parent ? fitWidth(parent.width, cols) : cols;
+}
+export const effectiveWidth = (dashboard, panel) => fitWidth(panel.width, containerCols(dashboard, panel));
+// Share of the containing grid, in sixths (6 = all of it); drives the responsive grid classes.
+export const shareOf = (dashboard, panel) => Math.round((6 * effectiveWidth(dashboard, panel)) / containerCols(dashboard, panel));
 
 export const COLOR_SCHEMES = {
   auto: "Automatic (one color for one series; the fixed categorical order for several)",
@@ -80,6 +104,7 @@ export const LIMITS = {
   bodyMax: 1200,
   affixMax: 6,
   maxPanels: 12,
+  maxDashboards: 6,
   maxBarsBeforeTable: 30,
   scaleRatioWarning: 50,
 };
@@ -90,6 +115,7 @@ export const newId = (prefix = "p") => `${prefix}${Date.now().toString(36)}${(co
 export function defaultPanel(overrides = {}) {
   return normalizePanel({
     id: newId(),
+    parentId: "",
     datasetId: "",
     type: "column",
     eyebrow: "",
@@ -111,13 +137,16 @@ export function defaultDashboard() {
   return {
     version: SPEC_VERSION,
     id: newId("d"),
-    title: "Untitled dashboard",
+    title: "Untitled",
     surface: "light",
     layout: "full",
-    filters: { timeRange: "all" },
     panels: [],
     datasets: {},
   };
+}
+
+export function defaultGroup(overrides = {}) {
+  return defaultPanel({ id: newId("g"), type: "dashboard", title: "New dashboard", datasetId: "", width: 6, description: "", encoding: { x: "", y: [], series: "" }, ...overrides });
 }
 
 const pick = (v, allowed, fallback) => (allowed.includes(v) ? v : fallback);
@@ -135,6 +164,7 @@ export function normalizePanel(p = {}) {
   const width = WIDTH_IDS.includes(Number(p.width)) ? Number(p.width) : WIDTH_IDS.reduce((a, b) => (Math.abs(b - num(p.width, 3)) < Math.abs(a - num(p.width, 3)) ? b : a));
   return {
     id: str(p.id, 40) || newId(),
+    parentId: str(p.parentId, 40),
     datasetId: str(p.datasetId, 40),
     type: pick(p.type, CHART_TYPE_IDS, "column"),
     eyebrow: str(p.eyebrow, LIMITS.eyebrowMax),
@@ -176,21 +206,30 @@ export function normalizePanel(p = {}) {
 
 export function normalizeDashboard(d = {}) {
   const base = defaultDashboard();
-  const panels = Array.isArray(d.panels) ? [...d.panels] : [];
+  let panels = Array.isArray(d.panels) ? [...d.panels] : [];
   // Older drafts had a dashboard-level intro; it becomes a full-width text panel at the top.
   const intro = str(d.intro ?? "", LIMITS.bodyMax).trim();
   if (intro) panels.unshift({ id: `${d.id || "d"}-intro`, type: "text", body: intro, width: 6 });
-  const layout = d.layout === "content" ? "main" : d.layout;
-  const { intro: _intro, ...rest } = d;
+  const layout = pick(d.layout === "content" ? "main" : d.layout, Object.keys(LAYOUTS), "full");
+  panels = panels.slice(0, LIMITS.maxPanels + LIMITS.maxDashboards).map(normalizePanel);
+  // Version 1 specs were one dashboard: its title headed every panel. Keep that by wrapping the
+  // panels in a dashboard panel with the old title and time range.
+  if ((Number(d.version) || 1) < 2 && panels.length && !panels.some((p) => p.parentId || isGroup(p))) {
+    const group = normalizePanel({ id: `${str(d.id, 30) || "d"}-dash`, type: "dashboard", title: str(d.title, LIMITS.titleMax), width: LAYOUT_COLUMNS[layout], transform: { timeRange: d.filters?.timeRange } });
+    panels = [group, ...panels.map((p) => ({ ...p, parentId: group.id }))];
+  }
+  // No nesting: a dashboard sits at the top level, and a parentId must name a dashboard.
+  const groups = new Set(panels.filter(isGroup).map((p) => p.id));
+  for (const p of panels) if (p.parentId && (isGroup(p) || !groups.has(p.parentId))) p.parentId = "";
+  const { intro: _intro, filters: _filters, ...rest } = d;
   return {
     ...base,
     ...rest,
     version: SPEC_VERSION,
     title: str(d.title ?? base.title, 90),
     surface: pick(d.surface, Object.keys(BACKGROUNDS), "light"),
-    layout: pick(layout, Object.keys(LAYOUTS), "full"),
-    filters: { timeRange: pick(d.filters?.timeRange, Object.keys(TIME_RANGES), "all") },
-    panels: panels.slice(0, LIMITS.maxPanels).map(normalizePanel),
+    layout,
+    panels,
     datasets: d.datasets && typeof d.datasets === "object" ? d.datasets : {},
   };
 }
@@ -202,17 +241,18 @@ export function panelJsonSchema() {
   return {
     type: "object",
     additionalProperties: false,
-    required: ["id", "datasetId", "type", "eyebrow", "title", "subtitle", "body", "description", "width", "encoding", "transform", "color", "format", "options"],
+    required: ["id", "parentId", "datasetId", "type", "eyebrow", "title", "subtitle", "body", "description", "width", "encoding", "transform", "color", "format", "options"],
     properties: {
-      id: { type: "string", description: "Existing panel id to replace, or empty string for a new panel." },
-      datasetId: { type: "string", description: "Id of the dataset this panel reads. Empty for text panels." },
+      id: { type: "string", description: "Existing panel id to replace. For a new panel, empty, except a new dashboard: give it a short new id (for example 'new-dash-1') so new panels can name it in parentId." },
+      parentId: { type: "string", description: "Id of the dashboard panel this panel sits in, or empty for a panel on its own. Dashboards always have an empty parentId (no nesting)." },
+      datasetId: { type: "string", description: "Id of the dataset this panel reads. Empty for text and dashboard panels." },
       type: { type: "string", enum: CHART_TYPE_IDS },
       eyebrow: { type: "string", description: "Optional short uppercase kicker, e.g. 'Polaris'. Max 40 characters." },
       title: { type: "string", description: "Sentence case, states the takeaway. Max 70 characters." },
       subtitle: { type: "string", description: "Units, period, or scope. Max 120 characters." },
       body: { type: "string", description: "Paragraph text for type 'text' (intro or note), plain text, blank line between paragraphs, max 1200 characters. Empty for charts." },
       description: { type: "string", description: "Alt text for screen readers: what the chart shows and its main takeaway. Max 400 characters. Empty for text panels." },
-      width: { type: "integer", enum: WIDTH_IDS, description: "Columns of the 6-column site grid. In the main placement use 2 or 4; in the side placement always 2." },
+      width: { type: "integer", enum: WIDTH_IDS, description: "Site columns out of 6. In a 4/6 area (columns 4/6, or a 4/6 dashboard) use 2 or 4; in a 3/6 area always 3; in a 2/6 area always 2; a panel inside a dashboard is at most the dashboard's width." },
       encoding: {
         type: "object", additionalProperties: false, required: ["x", "y", "series"],
         properties: {
