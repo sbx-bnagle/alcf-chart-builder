@@ -423,6 +423,77 @@ The data server does not allow cross-origin requests. Download the file and uplo
 
 Previews use the site's Adobe Fonts kit. If Proxima Nova does not load, previews fall back to a system sans-serif and spacing differs slightly from alcf.anl.gov.
 
+## Future Improvements
+
+The following improvements are possible in later versions. None is scheduled. Several depend on a small backend service, which the current version does not have.
+
+| Improvement | Addresses | Needs a backend |
+|---|---|---|
+| [ALCF single sign-on](#alcf-single-sign-on) | Placeholder sign-in | Yes |
+| [Dedicated AI assistant](#dedicated-ai-assistant) | Per-user API keys in the browser | Yes |
+| [Live data streams](#live-data-streams) | Data embedded as snapshots | Yes, or a public data API |
+| [Storage for drafts](#storage-for-drafts) | Drafts limited to one browser | Yes |
+| [Refined approval workflow](#refined-approval-workflow) | Email-only handoff | Yes |
+| [Additional chart types](#additional-chart-types) | Twelve panel types | No |
+
+### ALCF Single Sign-On
+
+Replace the placeholder sign-in with ALCF single sign-on so that only authorized staff can open the builder.
+
+- Requests carry a verified name and email, instead of the requester typing them in the **Approve** dialog.
+- Sign-in becomes the basis for the other server-side improvements: an assistant that uses one ALCF key, stored drafts and a tracked approval workflow.
+- Moving the application off the shared GitHub Pages origin at the same time removes the shared-storage risk described in [Scope](#scope).
+
+### Dedicated AI Assistant
+
+Route assistant requests through an ALCF-operated service instead of calling the Claude API from the browser with each requester's own key.
+
+- Requesters no longer need an Anthropic API key, and no key is stored in the browser.
+- One service key, usage limits and logging are managed centrally behind single sign-on.
+- The service can add ALCF context the browser cannot hold, such as approved terminology, past published charts and the full design-system rules.
+- A model served on ALCF infrastructure, such as the ALCF Inference Endpoints, is an alternative to the Claude API where data must stay at the facility.
+
+### Live Data Streams
+
+Today each dataset is embedded in `widget.json` as a snapshot of at most 5,000 rows, refreshed by a scheduled job that re-reads `source.snapshotUrl` (see [Drupal integration](drupal-integration.md)). Live streams would let a panel read its data from a source at view time.
+
+- Connect panels to facility sources such as system status, PBS job accounting or existing Grafana data sources.
+- Apply the panel's filters, aggregation and time range to fresh data on each page view, with caching so that page traffic does not load the source system.
+- Show the time of the last successful update in the source line, and fall back to the most recent snapshot when the source is unavailable.
+- Add a data review step, so that a live source is cleared for public release once rather than for each snapshot.
+
+### Storage for Drafts
+
+Store drafts on a server, tied to the signed-in user, instead of in the browser's `localStorage`.
+
+- Open the same draft from any browser or computer, without exporting and importing files.
+- Share a draft with colleagues for comment or co-editing before it is submitted.
+- Keep a version history for each draft, beyond the in-memory undo history.
+- Remove the 5 MiB per-origin quota on drafts and datasets.
+
+### Refined Approval Workflow
+
+Replace the email handoff with a tracked request inside the application.
+
+- Each request has a status: submitted, in review, changes requested, approved, published.
+- Reviewers comment on specific panels and approve in the tool. The approval, the reviewer and the time are recorded.
+- Requesters are notified when a status changes, and can resubmit a revised draft against the same request.
+- On approval, the widget can be created as a draft paragraph in a Drupal staging environment, so the developer only reviews placement and publishes.
+- Published widgets link back to their request, so a later change starts from the published version.
+
+### Additional Chart Types
+
+Add chart types for data the current twelve panel types do not show well. Each new type needs design-system rules in `src/viz/validate.js`, an entry in the assistant's schema and a Grafana mapping.
+
+| Candidate | Use |
+|---|---|
+| Scatter and bubble | Correlation between two measures, for example job size against runtime. The series limit for these types (3) is already defined in `src/viz/spec.js`. |
+| Heatmap | Values across two dimensions, for example utilization by hour and day of the week. |
+| Histogram | Distribution of one measure, for example job durations. |
+| Small multiples | One small chart per system or program, on a shared scale. |
+| Map | Values by location, for example user institutions or collaborations. |
+| Timeline | Periods and milestones, for example allocation cycles or system lifetimes. |
+
 ## Getting Help
 
 For questions about a request, contact the ALCF communications lead. For problems with the application or the Drupal integration, contact the Sandbox Studio developer, or open an issue in the [repository](https://github.com/sbx-bnagle/alcf-chart-builder/issues). Both contacts are listed in the **Approve** dialog.
